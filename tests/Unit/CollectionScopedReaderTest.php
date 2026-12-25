@@ -48,6 +48,43 @@ final class CollectionScopedReaderTest extends TestCase
         self::assertNull($processor->queries[0]->cursor);
     }
 
+    public function testFilteredScopeKeepsCallerFiltersAndIgnoresSelectionFilters(): void
+    {
+        $processor = new class implements CollectionQueryProcessorInterface {
+            public ?CollectionQueryDTO $query = null;
+
+            public function process(CollectionDefinitionDTO $definition, CollectionQueryDTO $query): CollectionResultDTO
+            {
+                $this->query = $query;
+
+                return new CollectionResultDTO([], 0, 0, $query->page);
+            }
+        };
+        $query = new CollectionQueryDTO(
+            new CollectionPageDTO(9, 5),
+            filters: [new CollectionFilterDTO('status', 'eq', 'active')],
+        );
+        $scope = new CollectionDataScopeDTO(CollectionDataScopeDTO::FILTERED, [
+            new CollectionFilterDTO('id', 'in', [1]),
+        ]);
+
+        $items = iterator_to_array((new CollectionScopedReader($processor))->read(
+            new CollectionDefinitionDTO(\stdClass::class, [], maxPageSize: 25),
+            $query,
+            $scope,
+        ));
+
+        self::assertSame([], $items);
+        self::assertInstanceOf(CollectionQueryDTO::class, $processor->query);
+        self::assertSame(1, $processor->query->page->number);
+        self::assertSame(25, $processor->query->page->size);
+        self::assertCount(1, $processor->query->filters);
+        self::assertSame('status', $processor->query->filters[0]->field);
+        self::assertSame('eq', $processor->query->filters[0]->operator);
+        self::assertSame('active', $processor->query->filters[0]->value);
+        self::assertNull($processor->query->cursor);
+    }
+
     public function testSelectedScopeAppendsSelectionFilters(): void
     {
         $processor = $this->createMock(CollectionQueryProcessorInterface::class);
