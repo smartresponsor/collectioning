@@ -137,6 +137,48 @@ final class CollectionQueryPlannerTest extends TestCase
         self::assertFalse($withoutSorts->cursorApplicable);
     }
 
+    public function testFirstSortDirectionWinsAndIdentifierIsNotRepeated(): void
+    {
+        $definition = new CollectionDefinitionDTO(\stdClass::class, [
+            new CollectionFieldPolicyDTO('id', false, true, true, true, ['eq']),
+            new CollectionFieldPolicyDTO('name', true, true, true, true, ['eq']),
+        ], identifierFields: ['id']);
+        $planner = new CollectionQueryPlanner();
+
+        $plan = $planner->plan($definition, new CollectionQueryDTO(
+            page: new CollectionPageDTO(2, 10),
+            sorts: [
+                new CollectionSortDTO('id', 'DESC'),
+                new CollectionSortDTO('id', 'asc'),
+                new CollectionSortDTO('name', 'sideways'),
+                new CollectionSortDTO('name', 'desc'),
+            ],
+            cursor: ['id' => 4, 'name' => 'Acme'],
+        ));
+
+        self::assertSame(['id', 'name'], array_map(
+            static fn (CollectionSortDTO $sort): string => $sort->field,
+            $plan->sorts,
+        ));
+        self::assertSame(['desc', 'desc'], array_map(
+            static fn (CollectionSortDTO $sort): string => $sort->direction,
+            $plan->sorts,
+        ));
+        self::assertTrue($plan->cursorApplicable);
+        self::assertSame('cursor', $plan->paginationMode());
+
+        $identifierOnly = $planner->plan($definition, new CollectionQueryDTO(
+            page: new CollectionPageDTO(),
+            sorts: [new CollectionSortDTO('id', 'desc')],
+            cursor: ['id' => 4],
+        ));
+
+        self::assertCount(1, $identifierOnly->sorts);
+        self::assertSame('id', $identifierOnly->sorts[0]->field);
+        self::assertSame('desc', $identifierOnly->sorts[0]->direction);
+        self::assertTrue($identifierOnly->cursorApplicable);
+    }
+
     public function testEmptyDefinitionProducesEmptyEffectivePlan(): void
     {
         $plan = (new CollectionQueryPlanner())->plan(
